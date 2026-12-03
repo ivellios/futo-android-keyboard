@@ -91,6 +91,8 @@ import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
@@ -112,6 +114,9 @@ import org.futo.inputmethod.latin.uix.LocalKeyboardScheme
 import org.futo.inputmethod.latin.uix.LocalManager
 import org.futo.inputmethod.latin.uix.PersistentActionState
 import org.futo.inputmethod.latin.uix.SettingsKey
+import org.futo.inputmethod.latin.uix.emojiSearchLanguageSetting
+import org.futo.inputmethod.latin.ActiveSubtype
+import org.futo.inputmethod.latin.Subtypes
 import org.futo.inputmethod.latin.uix.actions.emoji.EmojiItem
 import org.futo.inputmethod.latin.uix.actions.emoji.EmojiView
 import org.futo.inputmethod.latin.uix.settings.useDataStore
@@ -125,6 +130,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.nio.charset.StandardCharsets
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPInputStream
 import kotlin.math.max
 import kotlin.math.min
@@ -820,12 +826,28 @@ fun EmojiGrid(
 
     if(isSearching) {
         val context = LocalContext.current
-        val locales = LocalManager.current.let { remember { it.getActiveLocales() } }
-        LaunchedEffect(locales) {
-            locales.forEach { PersistentEmojiState.loadTranslationsForLanguage(context, it) }
+        val activeSubtype = useDataStoreValue(ActiveSubtype)
+        val inputLanguage = remember(activeSubtype) {
+            runCatching { Subtypes.convertToSubtype(activeSubtype).locale }.getOrNull()
+                ?.takeIf { it.isNotBlank() }?.let { Locale.forLanguageTag(it.replace('_', '-')) }
+                ?: Locale.getDefault()
+        }
+        val locales = LocalManager.current.getActiveLocales()
+        val searchLocaleSetting = useDataStoreValue(emojiSearchLanguageSetting(inputLanguage))
+        val selectedLocale = remember(searchLocaleSetting) {
+            searchLocaleSetting.takeIf { it.isNotBlank() }?.let {
+                runCatching { Locale.forLanguageTag(it) }.getOrNull()?.takeIf { locale -> locale.language.isNotBlank() }
+            }
+        }
+        val searchLocales = selectedLocale?.let { listOf(it) } ?: locales
+        var translationsReady by remember { mutableStateOf(false) }
+        LaunchedEffect(searchLocales) {
+            translationsReady = false
+            searchLocales.forEach { PersistentEmojiState.loadTranslationsForLanguageSuspend(context, it) }
+            translationsReady = true
         }
 
-        val translations = PersistentEmojiState.getTranslationForLocales(locales)
+        val translations = if (translationsReady) PersistentEmojiState.getTranslationForLocales(searchLocales) else null
 
         emojiList =
             emojiList.filterIsInstance<EmojiItemItem>().searchMultiple2(searchFilter) { item ->
@@ -933,13 +955,14 @@ class PersistentEmojiState : PersistentActionState {
         var emojiMap: HashMap<String, EmojiItem> = HashMap()
 
         // Language name to translations
-        private val loadedTranslations: HashMap<String, EmojiTranslations> = hashMapOf()
-        private val loadedTranslatedShortcuts: HashMap<String, Map<String, String>> = hashMapOf()
+        private val loadedTranslations = ConcurrentHashMap<String, EmojiTranslations>()
+        private val loadedTranslatedShortcuts = ConcurrentHashMap<String, Map<String, String>>()
+        private val translationLoadMutex = Mutex()
 
         @JvmStatic
         fun getTranslationForLocale(locale: Locale): EmojiTranslations? {
             if(locale.language == "en") {
-                if("en_merged" in loadedTranslations) return loadedTranslations["en_merged"]
+                if(loadedTranslations.containsKey("en_merged")) return loadedTranslations["en_merged"]
 
                 val fromUnicode = loadedTranslations["en"] ?: return null
                 val fromGemoji = loadedTranslations["en_gemoji"] ?: return null
@@ -956,7 +979,7 @@ class PersistentEmojiState : PersistentActionState {
             if(locales.size == 1) return getTranslationForLocale(locales[0])
 
             val key = locales.joinToString { it.language }
-            if(key in loadedTranslations) return loadedTranslations[key]
+            if(loadedTranslations.containsKey(key)) return loadedTranslations[key]
 
             val merged = locales.fold(EmojiTranslations(emptyMap())) { t, l ->
                 t + (getTranslationForLocale(l) ?: return null)
@@ -969,41 +992,69 @@ class PersistentEmojiState : PersistentActionState {
 
         @JvmStatic
         fun getShortcut(locale: Locale, text: String): String? {
-            return loadedTranslatedShortcuts[locale.language]?.get(text)
+            val normalizedText = text.lowercase(locale)
+            val colonShortcut = normalizedText.startsWith(":")
+            val shortcut = if (colonShortcut) {
+                normalizedText.drop(1).removeSuffix(":")
+            } else {
+                normalizedText
+            }
+
+            val localizedShortcuts = loadedTranslatedShortcuts[locale.language]
+            localizedShortcuts?.get(shortcut)?.let { return it }
+
+            val englishShortcuts = loadedTranslatedShortcuts["en"] ?: return null
+            englishShortcuts[shortcut]?.let { return it }
+
+            if (colonShortcut && shortcut.isNotEmpty()) {
+                return englishShortcuts.entries
+                    .asSequence()
+                    .filter { it.key.startsWith(shortcut) }
+                    .minByOrNull { it.key.length }
+                    ?.value
+            }
+
+            return null
         }
 
         @JvmStatic
         fun loadTranslationsForLanguage(context: Context, locale: Locale) {
-            val language = locale.language
-            if (loadedTranslations.contains(language)) return
-            loadedTranslations.put(language, EmojiTranslations(hashMapOf()))
+            GlobalScope.launch { loadTranslationsForLanguageSuspend(context, locale) }
+        }
 
-            if(language == "en") {
-                // Shortcuts are sourced from gemoji
-                GlobalScope.launch(Dispatchers.IO) { loadEmojis(context) }
+        suspend fun loadTranslationsForLanguageSuspend(context: Context, locale: Locale) = translationLoadMutex.withLock {
+            val language = locale.language
+            if (loadedTranslations.containsKey(language)) return@withLock
+
+            // English search names combine emoji_i18n with gemoji. Wait for both
+            // sources before allowing the search UI to filter against translations.
+            if (language == "en" && !loadedTranslations.containsKey("en_gemoji")) {
+                loadEmojis(context)
             }
 
-            GlobalScope.launch(Dispatchers.IO) {
-                val inputStream = GZIPInputStream(context.resources.openRawResource(R.raw.emoji_i18n))
+            try {
+                val data = withContext(Dispatchers.IO) {
+                    val inputStream = GZIPInputStream(context.resources.openRawResource(R.raw.emoji_i18n))
 
-                var data: JsonObject? = null
-                BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8)).use { reader ->
-                    while (true) {
-                        val line = reader.readLine()
-                        if (line == null) break
-                        if (line.startsWith("#")) {
-                            val lineLanguage = line.substring(1).trim()
-                            if (lineLanguage == language) {
-                                val jsonLine = reader.readLine()
-                                data = Json.parseToJsonElement(jsonLine).jsonObject
-                                break
+                    var parsedData: JsonObject? = null
+                    BufferedReader(InputStreamReader(inputStream, StandardCharsets.UTF_8)).use { reader ->
+                        while (true) {
+                            val line = reader.readLine()
+                            if (line == null) break
+                            if (line.startsWith("#")) {
+                                val lineLanguage = line.substring(1).trim()
+                                if (lineLanguage == language) {
+                                    val jsonLine = reader.readLine()
+                                    parsedData = Json.parseToJsonElement(jsonLine).jsonObject
+                                    break
+                                }
                             }
                         }
                     }
+                    parsedData
                 }
-
                 if (data != null) {
-                    val translations = data.map { entry ->
+                    val translations = data!!.map { entry ->
                         val names = entry.value.jsonArray.map { it.jsonPrimitive.content }
                         entry.key to EmojiNames(names)
                     }.toMap()
@@ -1030,8 +1081,9 @@ class PersistentEmojiState : PersistentActionState {
 
                     if(language != "en") loadedTranslatedShortcuts.put(language, aliases)
                 }
+            } catch (_: Exception) {
+                // Leave failures uncached so a later search can retry; callers fall back to descriptions.
             }
-
         }
 
         @JvmStatic

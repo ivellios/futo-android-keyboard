@@ -1658,6 +1658,9 @@ class UixManager(private val latinIME: LatinIME) {
         ) {
             prevLocale?.let {
                 PersistentEmojiState.loadTranslationsForLanguage(latinIME, it)
+                if (it.language != Locale.ENGLISH.language) {
+                    PersistentEmojiState.loadTranslationsForLanguage(latinIME, Locale.ENGLISH)
+                }
             }
         }
     }
@@ -1722,5 +1725,4 @@ class UixManager(private val latinIME: LatinIME) {
     val extraTopTouchHeight: Int
         get() = if(floatingPreeditShown) floatingPreeditHeight.value else 0
 }
-
 
