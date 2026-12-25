@@ -18,6 +18,9 @@
 */
 -->
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="language_settings_emoji_search_language">Emoji search language</string>
+    <string name="language_settings_emoji_search_language_automatic">Automatic (input language)</string>
+    <string name="language_settings_emoji_search_language_english">English</string>
     <!-- Title for Latin keyboard input options dialog [CHAR LIMIT=25] -->
     <string name="english_ime_input_options">Input options</string>
 

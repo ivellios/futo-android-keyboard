@@ -55,6 +55,7 @@ import org.futo.inputmethod.latin.Subtypes
 import org.futo.inputmethod.latin.SubtypesSetting
 import org.futo.inputmethod.latin.uix.FileKind
 import org.futo.inputmethod.latin.uix.ResourceHelper
+import org.futo.inputmethod.latin.uix.emojiSearchLanguageSetting
 import org.futo.inputmethod.latin.uix.getSetting
 import org.futo.inputmethod.latin.uix.icon
 import org.futo.inputmethod.latin.uix.kindTitle
@@ -62,6 +63,7 @@ import org.futo.inputmethod.latin.uix.namePreferenceKeyFor
 import org.futo.inputmethod.latin.uix.settings.NavigationItemStyle
 import org.futo.inputmethod.latin.uix.settings.Route
 import org.futo.inputmethod.latin.uix.settings.ScreenTitle
+import org.futo.inputmethod.latin.uix.settings.DropDownPickerSettingItem
 import org.futo.inputmethod.latin.uix.settings.Tip
 import org.futo.inputmethod.latin.uix.settings.UserSettingsMenu
 import org.futo.inputmethod.latin.uix.settings.pages.modelmanager.openModelImporter
@@ -211,6 +213,7 @@ fun ActionableItem(
 @Composable
 fun LanguageSurface(
     item: LanguageItem,
+    inputLanguage: Locale,
     modifier: Modifier = Modifier,
     onConfigurableSelected: (FileKind) -> Unit,
     onLayoutRemoved: (InputMethodSubtype) -> Unit,
@@ -262,6 +265,25 @@ fun LanguageSurface(
                     selection = item.options.transformerModel
                         ?: stringResource(R.string.language_settings_resource_none)
                 ) { onConfigurableSelected(FileKind.Transformer) }
+
+                val (emojiSearchLanguage, setEmojiSearchLanguage) =
+                    useDataStore(emojiSearchLanguageSetting(inputLanguage))
+                val resources = LocalResources.current
+                DropDownPickerSettingItem(
+                    label = stringResource(R.string.language_settings_emoji_search_language),
+                    options = listOf("", "en"),
+                    selection = emojiSearchLanguage,
+                    onSet = setEmojiSearchLanguage,
+                    getDisplayName = {
+                        resources.getString(
+                            if (it.isEmpty()) {
+                                R.string.language_settings_emoji_search_language_automatic
+                            } else {
+                                R.string.language_settings_emoji_search_language_english
+                            }
+                        )
+                    }
+                )
 
                 Spacer(modifier = Modifier.height(24.dp))
 
@@ -349,6 +371,7 @@ fun LanguageSurfacePreview() {
                 ),
                 inMultilingualBucket = true
             ),
+            inputLanguage = Locale.ENGLISH,
             onLanguageRemoved = { }, onLayoutRemoved = { }, onConfigurableSelected = { },
             onLayoutAdditionRequested = { }, onToggleMultilingualBucket = { })
     }
@@ -707,6 +730,7 @@ fun LanguagesScreen(navController: NavHostController = rememberNavController()) 
                         localeString
                     )
                 ),
+                inputLanguage = locale,
                 onLanguageRemoved = {
                     languageDeleteInfo.value = locale
                 },

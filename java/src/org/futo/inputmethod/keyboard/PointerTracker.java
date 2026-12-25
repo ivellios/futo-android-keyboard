@@ -977,19 +977,27 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
             if(allowedBySettings) {
                 int pointerStep = sPointerStep;
                 boolean useY = false;
-                if (settingsValues.mSpacebarSwipeMode == Settings.SPACEBAR_MODE_LANGUAGE && !mSpacebarLongPressed) {
-                    pointerStep = sPointerHugeStep;
-                    useY = oldKey.getUseVerticalSwipe();
-                }
+                boolean verticalLanguageSwipe = !mSpacebarLongPressed
+                        && settingsValues.mSpacebarSwipeMode == Settings.SPACEBAR_MODE_CURSOR
+                        && Math.abs(y - mStartY) > Math.abs(x - mStartX);
+                boolean languageSwipe = !mSpacebarLongPressed
+                        && (settingsValues.mSpacebarSwipeMode == Settings.SPACEBAR_MODE_LANGUAGE
+                        || verticalLanguageSwipe);
 
+                if (languageSwipe) {
+                    pointerStep = sPointerHugeStep;
+                    useY = verticalLanguageSwipe
+                            || (settingsValues.mSpacebarSwipeMode == Settings.SPACEBAR_MODE_LANGUAGE
+                            && oldKey.getUseVerticalSwipe());
+                }
 
                 float stepProgress = ((useY ? -y : x) - (useY ? -mStartY : mStartX)) / ((float)pointerStep);
                 int steps = (int)stepProgress;
                 final int swipeIgnoreTime = settingsValues.mKeyLongpressTimeout / MULTIPLIER_FOR_LONG_PRESS_TIMEOUT_IN_SLIDING_INPUT;
                 if (mStartTime + swipeIgnoreTime < System.currentTimeMillis()) {
-                    if (settingsValues.mSpacebarSwipeMode == Settings.SPACEBAR_MODE_LANGUAGE && !mSpacebarLongPressed) {
+                    if (languageSwipe) {
                         if(mProgressReported || Math.abs(stepProgress) > 0.25f) {
-                            sListener.onSwipeLanguageProgress(stepProgress);
+                            sListener.onSwipeLanguageProgress(stepProgress, useY);
                             mProgressReported = true;
                             mCursorMoved = true;
                         }

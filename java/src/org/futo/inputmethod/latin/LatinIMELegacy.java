@@ -660,7 +660,7 @@ public class LatinIMELegacy implements KeyboardActionListener,
     private float mSwipeLanguageProgress = 0.0f;
     @Override
     public void onSwipeLanguageReleased() {
-        mKeyboardSwitcher.getMainKeyboardView().updateSwipeLanguageProgress(0.0f);
+        mKeyboardSwitcher.getMainKeyboardView().updateSwipeLanguageProgress(0.0f, false);
         if(!canDoLanguageSwitch()) {
             mSwipeLanguageProgress = 0.0f;
             return;
@@ -675,7 +675,7 @@ public class LatinIMELegacy implements KeyboardActionListener,
     }
 
     @Override
-    public void onSwipeLanguageProgress(float progress) {
+    public void onSwipeLanguageProgress(float progress, boolean vertical) {
         if(!canDoLanguageSwitch()) return;
         MainKeyboardView view = mKeyboardSwitcher.getMainKeyboardView();
         if(mSettings.getCurrent().mVibrateOn && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -685,7 +685,7 @@ public class LatinIMELegacy implements KeyboardActionListener,
                 view.performHapticFeedback(HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE);
             }
         }
-        view.updateSwipeLanguageProgress(progress);
+        view.updateSwipeLanguageProgress(progress, vertical);
         mSwipeLanguageProgress = progress;
     }
 

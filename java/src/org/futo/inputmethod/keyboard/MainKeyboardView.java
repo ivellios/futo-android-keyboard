@@ -173,6 +173,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     private final NonDistinctMultitouchHelper mNonDistinctMultitouchHelper;
 
     private float mLanguageSwipeProgress;
+    private boolean mLanguageSwipeVertical;
     private Pair<String, String> mSurroundingLanguages;
 
     private final TimerHandler mTimerHandler;
@@ -896,27 +897,38 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
             canvas.drawText(language, width / 2, baseline - descent, paint);
         } else {
             float sign = Math.signum(mLanguageSwipeProgress);
-
-            float offs = width * 0.75f;
-            float x = width / 2.0f + Math.clamp((mLanguageSwipeProgress*0.75f + 0.2f * sign) * width / 2.0f, -offs, offs);
-
-            float x2 = x - offs*sign;
+            boolean swipeAlongX = mLanguageSwipeVertical == key.getUseVerticalSwipe();
+            float axisLength = swipeAlongX ? width : height;
+            float axisCenter = axisLength / 2.0f;
+            float offs = axisLength * 0.75f;
+            float direction = mLanguageSwipeVertical && !key.getUseVerticalSwipe() ? -1.0f : 1.0f;
+            float offset = Math.clamp(
+                    (mLanguageSwipeProgress * 0.75f + 0.2f * sign) * axisLength / 2.0f,
+                    -offs,
+                    offs
+            ) * direction;
+            float position = axisCenter + offset;
+            float nextPosition = position - offs * sign * direction;
+            float x = swipeAlongX ? position : width / 2.0f;
+            float y = swipeAlongX ? baseline - descent : baseline - descent + position - axisCenter;
+            float x2 = swipeAlongX ? nextPosition : width / 2.0f;
+            float y2 = swipeAlongX ? baseline - descent : baseline - descent + nextPosition - axisCenter;
 
             if(language.length() <= 2 && key.getUseVerticalSwipe()) {
                 canvas.save();
                 canvas.rotate(90.0f, x, height / 2);
-                canvas.drawText(language, x, baseline - descent, paint);
+                canvas.drawText(language, x, y, paint);
                 canvas.restore();
             } else {
-                canvas.drawText(language, x, baseline - descent, paint);
+                canvas.drawText(language, x, y, paint);
             }
 
             float alpha = Math.clamp((Math.abs(mLanguageSwipeProgress) - 1.0f) / 0.15f, 0.0f, 1.0f) * 175 + 80;
             paint.setAlpha((int)alpha);
             if(mLanguageSwipeProgress < 0.0f) {
-                canvas.drawText(mSurroundingLanguages.getFirst(), x2, baseline - descent, paint);
+                canvas.drawText(mSurroundingLanguages.getFirst(), x2, y2, paint);
             } else {
-                canvas.drawText(mSurroundingLanguages.getSecond(), x2, baseline - descent, paint);
+                canvas.drawText(mSurroundingLanguages.getSecond(), x2, y2, paint);
             }
         }
         canvas.restore();
@@ -934,8 +946,9 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         PointerTracker.setStateHint(stateHint);
     }
 
-    public void updateSwipeLanguageProgress(float progress) {
+    public void updateSwipeLanguageProgress(float progress, boolean vertical) {
         mLanguageSwipeProgress = progress;
+        mLanguageSwipeVertical = vertical;
         if (mLanguageSwipeProgress == 0.0f) {
             mSurroundingLanguages = null;
         } else if(mSurroundingLanguages == null) {

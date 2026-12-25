@@ -109,7 +109,7 @@ public interface KeyboardActionListener {
 
     public static final KeyboardActionListener EMPTY_LISTENER = new Adapter();
 
-    public void onSwipeLanguageProgress(float progress);
+    public void onSwipeLanguageProgress(float progress, boolean vertical);
     public void onSwipeLanguageReleased();
 
     public static class Adapter implements KeyboardActionListener {
@@ -146,7 +146,7 @@ public interface KeyboardActionListener {
         @Override
         public void onSwipeLanguageReleased() {}
         @Override
-        public void onSwipeLanguageProgress(float progress) {}
+        public void onSwipeLanguageProgress(float progress, boolean vertical) {}
         @Override
         public void onMovingCursorLockEvent(boolean canMoveCursor) {}
     }

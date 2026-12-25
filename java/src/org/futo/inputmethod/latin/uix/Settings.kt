@@ -43,6 +43,7 @@ import org.futo.inputmethod.latin.SubtypesSetting
 import org.futo.inputmethod.latin.uix.theme.presets.ClassicMaterialDark
 import org.futo.inputmethod.v2keyboard.LayoutManager
 import java.io.File
+import java.util.Locale
 
 // Used before first unlock (direct boot)
 private object DefaultDataStore : DataStore<Preferences> {
@@ -392,4 +393,9 @@ val SUGGESTION_BLACKLIST = SettingsKey(
 val SHOW_EMOJI_SUGGESTIONS = SettingsKey(
     key = booleanPreferencesKey("suggestEmojis"),
     default = true
+)
+
+fun emojiSearchLanguageSetting(inputLanguage: Locale) = SettingsKey(
+    key = stringPreferencesKey("emojiSearchLanguage_${inputLanguage.toLanguageTag()}"),
+    default = ""
 )
